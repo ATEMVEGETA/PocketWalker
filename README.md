@@ -15,7 +15,7 @@
 
 This is an unofficial fork of
 [h4lfheart/pocketwalker](https://github.com/h4lfheart/pocketwalker), extended
-with custom Windows and Android builds. The original emulator and its authors
+with custom Windows and Android builds and an experimental macOS build. The original emulator and its authors
 remain credited through the upstream repository and project history.
 
 ### Custom Features
@@ -35,6 +35,18 @@ remain credited through the upstream repository and project history.
 Prebuilt Android and standalone Windows versions are available from
 [Releases](https://github.com/ATEMVEGETA/pocketwalker/releases). See the
 [Android documentation](android/README.md) for setup and behavior details.
+
+### Experimental macOS Download
+
+[Download the custom v0.53.0 Mac test build](https://github.com/ATEMVEGETA/PocketWalker/releases/download/custom-v0.53.0/PocketWalker-Custom-v0.53.0-macOS-arm64-test.zip)
+for Apple silicon (M1 or newer), macOS 15+. An Intel Mac build is not included.
+Extract the original ZIP on the Mac and keep its folder layout. No separate Qt
+installation is needed. The application is ad-hoc signed, not notarized.
+
+This build retains the custom `.pwsav` format. Native build, startup, signature,
+archive permissions and synthetic save-format checks passed; real-save progress,
+RTC catch-up and HGSS communication still need Mac testing. Use copies of your
+ROM and save files. Read [the Mac testing guide](MACOS-TESTING.md) first.
 
 ## Features
 

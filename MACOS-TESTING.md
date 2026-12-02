@@ -2,8 +2,10 @@
 
 This is the ATEMVEGETA custom fork, based on custom v0.53.0, not the unmodified
 h4lfheart v2.0.1 companion previously supplied with the Mac test kit.
-The first native Apple-silicon build is for testing; no Mac gameplay certification
-or public Mac release is claimed before the maintainer's tests.
+The native Apple-silicon build is published as an experimental test download
+in the existing [custom v0.53.0 release](https://github.com/ATEMVEGETA/PocketWalker/releases/tag/custom-v0.53.0).
+Real-save progress, RTC catch-up and HGSS communication are not yet certified
+on Mac. Windows and Android downloads are unchanged. An Intel Mac build is not included.
 
 ## Install and Save Files
 
