@@ -3,8 +3,7 @@
 #include <QMediaDevices>
 #include <QThread>
 #ifdef __ANDROID__
-#include <QByteArray>
-#include <QTimer>
+#include "android_audio_buffer.h"
 #endif
 
 #include "desktop/src/qt/settings/app_settings.h"
@@ -12,14 +11,44 @@
 #ifdef __ANDROID__
 namespace
 {
-constexpr int AUDIO_SINK_BUFFER_MS = 120;
-constexpr int AUDIO_QUEUE_MS = 300;
-constexpr int AUDIO_DRAIN_INTERVAL_MS = 5;
+constexpr int AUDIO_SINK_BUFFER_MS = 20;
+static_assert(AUDIO_SAMPLE_RATE == AndroidAudioBuffer::SampleRate);
 
 constexpr qsizetype AudioBytesForMs(const int milliseconds)
 {
     return AUDIO_SAMPLE_RATE * static_cast<qsizetype>(sizeof(int16_t)) * milliseconds / 1000;
 }
+
+class AndroidAudioDevice final : public QIODevice
+{
+public:
+    AndroidAudioDevice(AndroidAudioBuffer& buffer, QObject* parent)
+        : QIODevice(parent), buffer(buffer)
+    {
+        open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+    }
+
+    bool isSequential() const override { return true; }
+    bool atEnd() const override { return false; }
+
+protected:
+    qint64 readData(char* data, qint64 length) override
+    {
+        if (length <= 0)
+            return 0;
+        const size_t frames = static_cast<size_t>(length) / sizeof(int16_t);
+        buffer.Read(data, frames);
+        const qint64 bytes = static_cast<qint64>(frames * sizeof(int16_t));
+        if (bytes < length)
+            data[bytes] = 0;
+        return length;
+    }
+
+    qint64 writeData(const char*, qint64) override { return -1; }
+
+private:
+    AndroidAudioBuffer& buffer;
+};
 }
 
 class AndroidAudioWorker final : public QObject
@@ -34,64 +63,36 @@ public:
 
         sink = new QAudioSink(QMediaDevices::defaultAudioOutput(), format, this);
         sink->setBufferSize(AudioBytesForMs(AUDIO_SINK_BUFFER_MS));
-        device = sink->start();
-
-        drain_timer = new QTimer(this);
-        drain_timer->setTimerType(Qt::PreciseTimer);
-        drain_timer->setInterval(AUDIO_DRAIN_INTERVAL_MS);
-        connect(drain_timer, &QTimer::timeout, this, [this] { Drain(); });
-        drain_timer->start();
-        Drain();
+        device = new AndroidAudioDevice(pending, this);
+        sink->start(device);
     }
 
-    void Enqueue(QByteArray samples)
+    void Enqueue(std::span<const int16_t> samples)
     {
-        if (samples.isEmpty())
-            return;
-
-        pending.append(samples);
-        const qsizetype capacity = AudioBytesForMs(AUDIO_QUEUE_MS);
-        if (pending.size() > capacity)
-            pending.remove(0, pending.size() - capacity);
-        Drain();
+        pending.Push(samples);
     }
 
     void Shutdown()
     {
-        if (drain_timer)
-            drain_timer->stop();
         if (sink)
         {
             sink->stop();
             delete sink;
             sink = nullptr;
+        }
+        if (device)
+        {
+            device->close();
+            delete device;
             device = nullptr;
         }
-        pending.clear();
+        pending.Clear();
     }
 
 private:
-    void Drain()
-    {
-        if (!sink || !device || pending.isEmpty())
-            return;
-
-        qint64 writable = sink->bytesFree();
-        while (writable > 0 && !pending.isEmpty())
-        {
-            const qint64 requested = std::min<qint64>(writable, pending.size());
-            const qint64 written = device->write(pending.constData(), requested);
-            if (written <= 0)
-                break;
-            pending.remove(0, written);
-            writable = sink->bytesFree();
-        }
-    }
-
     QAudioSink* sink = nullptr;
-    QIODevice* device = nullptr;
-    QTimer* drain_timer = nullptr;
-    QByteArray pending;
+    AndroidAudioDevice* device = nullptr;
+    AndroidAudioBuffer pending;
 };
 #endif
 
@@ -211,18 +212,7 @@ void QtAudioSystem::Flush()
     if (buffer.empty()) return;
 #ifdef __ANDROID__
     if (android_audio_worker)
-    {
-        QByteArray samples(
-            reinterpret_cast<const char*>(buffer.data()),
-            static_cast<qsizetype>(buffer.size() * sizeof(int16_t)));
-        QMetaObject::invokeMethod(
-            android_audio_worker,
-            [worker = android_audio_worker, samples = std::move(samples)]() mutable
-            {
-                worker->Enqueue(std::move(samples));
-            },
-            Qt::QueuedConnection);
-    }
+        android_audio_worker->Enqueue(buffer);
 #else
     if (!device) return;
     device->write(reinterpret_cast<const char*>(buffer.data()), buffer.size() * sizeof(int16_t));
